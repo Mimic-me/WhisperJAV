@@ -506,9 +506,11 @@ def parse_arguments():
     # ── Qwen3-ASR: Model ────────────────────────────────────────────────
     qwen_model_group = parser.add_argument_group("Qwen3-ASR: Model")
     qwen_model_group.add_argument("--qwen-generator", type=str, default="qwen3",
-                           choices=["qwen3", "anime-whisper"],
+                           choices=["qwen3", "anime-whisper", "cohere"],
                            help="Text generator backend (default: qwen3). "
-                                "anime-whisper uses litagin/anime-whisper for anime/VN dialogue")
+                                "anime-whisper uses litagin/anime-whisper for anime/VN dialogue. "
+                                "cohere uses CohereLabs/cohere-transcribe-03-2026 "
+                                "(gated HF repo - requires access grant + HF_TOKEN)")
     qwen_model_group.add_argument("--qwen-model-id", type=str,
                            default="Qwen/Qwen3-ASR-1.7B",
                            help="Qwen3-ASR model ID (default: Qwen/Qwen3-ASR-1.7B)")
@@ -1222,6 +1224,26 @@ def process_files_sync(media_files: List[Dict], args: argparse.Namespace, resolv
                 qwen_kwargs["segmenter_chunk_threshold"] = 0.5
             if not any(a.startswith('--qwen-max-group-duration') for a in sys.argv):
                 qwen_kwargs["segmenter_max_group_duration"] = 5.0
+        elif _gen_backend == "cohere":
+            # Cohere Transcribe defaults - mirrors pass_worker's cohere branch
+            # (official gated repo, passthrough cleaner) with ChronosJAV-style
+            # vad_only timing: the ForcedAligner emits scene-sized blocks on
+            # JAV audio, so the segmenter drives subtitle granularity instead.
+            # Segmenter stays the --qwen-segmenter default (whisperseg).
+            # Re-enable the aligner with --qwen-timestamp-mode aligner_vad_fallback.
+            # Ported from triatomic's fork (upstream PR #362/#365).
+            if not any(a.startswith('--qwen-model-id') for a in sys.argv):
+                qwen_kwargs["model_id"] = "CohereLabs/cohere-transcribe-03-2026"
+            if not any(a.startswith('--qwen-timestamp-mode') for a in sys.argv):
+                qwen_kwargs["timestamp_mode"] = "vad_only"
+            if not any(a.startswith('--qwen-assembly-cleaner') for a in sys.argv):
+                qwen_kwargs["assembly_cleaner"] = False
+            if not any(a.startswith('--qwen-stepdown') for a in sys.argv):
+                qwen_kwargs["stepdown_enabled"] = False
+            if not any(a.startswith('--qwen-chunk-threshold') for a in sys.argv):
+                qwen_kwargs["segmenter_chunk_threshold"] = 1.0
+            if not any(a.startswith('--qwen-max-group-duration') for a in sys.argv):
+                qwen_kwargs["segmenter_max_group_duration"] = 6.0
 
         pipeline = QwenPipeline(**qwen_kwargs)
         effective_mode = args.mode
